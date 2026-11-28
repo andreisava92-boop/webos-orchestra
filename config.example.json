@@ -4,6 +4,7 @@
   "castHost": "192.0.2.60",
   "castPort": 8009,
   "gain": 2.6,
+  "startupCastVolume": null,
   "desiredOutput": "tv_speaker_optical_arc",
   "watchdogSeconds": 15,
   "apiPort": 8099

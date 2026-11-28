@@ -154,6 +154,7 @@ The TV-side file is `/var/lib/webosbrew/orchestra/config.json`:
 | `castPort`        | number | Cast port, `8009` unless you changed it.                       |
 | `gain`            | number | Multiplier applied to the TV volume before sending it.         |
 | `fixedCastVolume` | number or null | Pin the soundbar at this level instead of using `gain`. |
+| `startupCastVolume` | number or null | Level pushed on the daemon's first volume event after a start. `null` (default) leaves the soundbar untouched at start-up. |
 | `desiredOutput`   | string | Output mode to enforce, normally `tv_speaker_optical_arc`.     |
 | `watchdogSeconds` | number | How often the output mode is checked, minimum `5`.             |
 | `apiPort`         | number | Local HTTP API port for the TV app, default `8099`; `0` disables it. |
@@ -175,6 +176,19 @@ If the TV is still louder than the soundbar at every useful `gain`, set
 `"fixedCastVolume": 100` in the TV-side `config.json` and restart the daemon. The daemon
 then sends that level whenever the TV volume is above 0; mute and volume 0 still send 0.
 This field is not written by the installer, so add it again after a reinstall.
+
+### Start-up volume
+
+The first volume event after the daemon starts is just the TV's current state, not a
+user action. Gain-mapping it (TV 6% × 4 = 24) made the soundbar jump loud on every
+boot/restart, even when it had been left much quieter. `startupCastVolume` controls
+what happens on that first event:
+
+- `null` (default, `"startupCastVolume": null`) — push nothing; the soundbar keeps the
+  level it already had and mirroring starts with the first real volume change.
+- a number `0..100` — push exactly that level at start-up, then mirror normally.
+
+Mute always wins: if the TV is muted at start-up the daemon still sends level 0.
 
 ## Finding the soundbar IP
 

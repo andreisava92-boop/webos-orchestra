@@ -43,6 +43,7 @@ var pendingLevel = null;
 var requestId = 1;
 var lastTvVolume = null;
 var lastTvMuted = false;
+var startupPending = true;
 var apiServer = null;
 
 function log(message) {
@@ -89,6 +90,15 @@ function loadConfig(path) {
   } else {
     fixed = null;
   }
+  var startup = parsed.startupCastVolume;
+  if (startup !== undefined && startup !== null) {
+    if (typeof startup !== 'number' || !isFinite(startup) || startup < 0 || startup > 100) {
+      throw new Error('config.startupCastVolume must be null or a number between 0 and 100');
+    }
+    startup = Math.round(startup);
+  } else {
+    startup = null;
+  }
   if (typeof parsed.desiredOutput !== 'string' || parsed.desiredOutput.trim() === '') {
     throw new Error('config.desiredOutput must be a non-empty string');
   }
@@ -112,6 +122,7 @@ function loadConfig(path) {
     castPort: port,
     gain: gain,
     fixedCastVolume: fixed,
+    startupCastVolume: startup,
     desiredOutput: desired,
     watchdogSeconds: watchdog,
     apiPort: apiPort
@@ -420,6 +431,22 @@ function computeTarget(volume, muted, gain, fixedCastVolume) {
   return applyGain(volume, gain);
 }
 
+// Level to push to the Cast device on the daemon's FIRST volume event, i.e. at
+// start-up (boot, watchdog restart, manual restart):
+//   - muted                          -> 0, mute always wins
+//   - startupCastVolume is a number  -> that exact level, clamped to 0..100
+//   - startupCastVolume is null      -> null = push nothing, leave the soundbar
+//     at the level it already had. The TV volume at boot is not a command from
+//     the user, and gain-mapping it here made the soundbar jump loud on every
+//     restart; mirroring starts with the first real volume change.
+function computeStartupTarget(volume, muted, startupCastVolume) {
+  if (muted) return 0;
+  if (typeof startupCastVolume === 'number') {
+    return Math.max(0, Math.min(100, Math.round(startupCastVolume)));
+  }
+  return null;
+}
+
 // ---------- Google Cast / protobuf ----------
 
 function varint(n) {
@@ -671,6 +698,22 @@ function handleVolume(vs) {
   if (isNaN(vol)) return;
   lastTvVolume = vol;
   lastTvMuted = muted;
+
+  // The first volume event after start is the TV's current state, not a user
+  // action: never gain-map it in full (see computeStartupTarget).
+  if (startupPending) {
+    startupPending = false;
+    var boot = computeStartupTarget(vol, muted, config.startupCastVolume);
+    if (boot === null) {
+      log('startup: TV ' + vol + '% - soundbar volume left untouched');
+      return;
+    }
+    lastTarget = boot;
+    log('startup: TV ' + vol + '% -> cast ' + boot + '%' + (muted ? ' (muted)' : ' (startupCastVolume)'));
+    applyCast(boot / 100);
+    return;
+  }
+
   var target = computeTarget(vol, muted, config.gain, config.fixedCastVolume);
   if (target === lastTarget) return;
   lastTarget = target;
@@ -765,6 +808,7 @@ function start() {
   log('starting: cast=' + config.castHost + ':' + config.castPort +
     ' gain=' + config.gain +
     ' fixed=' + (config.fixedCastVolume === null ? 'off' : config.fixedCastVolume + '%') +
+    ' startup=' + (config.startupCastVolume === null ? 'untouched' : config.startupCastVolume + '%') +
     ' output=' + config.desiredOutput +
     ' watchdog=' + config.watchdogSeconds + 's' +
     ' apiPort=' + config.apiPort +
@@ -794,6 +838,7 @@ module.exports = {
   encodeFrame: encodeFrame,
   loadConfig: loadConfig,
   computeTarget: computeTarget,
+  computeStartupTarget: computeStartupTarget,
   applyGain: applyGain,
   validOutput: validOutput,
   validAvSync: validAvSync,

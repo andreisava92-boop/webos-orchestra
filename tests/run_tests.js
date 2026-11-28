@@ -174,6 +174,24 @@ test('applyGain(15, 2.6) === 39', function () {
   assert.strictEqual(orchestra.applyGain(15, 2.6), 39);
 });
 
+// ---------- start-up behaviour ----------
+
+test('computeStartupTarget returns null (touch nothing) by default', function () {
+  assert.strictEqual(orchestra.computeStartupTarget(14, false, null), null);
+  assert.strictEqual(orchestra.computeStartupTarget(0, false, undefined), null);
+});
+
+test('computeStartupTarget honours mute even when untouched', function () {
+  assert.strictEqual(orchestra.computeStartupTarget(14, true, null), 0);
+  assert.strictEqual(orchestra.computeStartupTarget(14, true, 30), 0);
+});
+
+test('computeStartupTarget returns the configured start-up level', function () {
+  assert.strictEqual(orchestra.computeStartupTarget(14, false, 20), 20);
+  assert.strictEqual(orchestra.computeStartupTarget(14, false, 0), 0);
+  assert.strictEqual(orchestra.computeStartupTarget(14, false, 100), 100);
+});
+
 // ---------- config ----------
 
 test('loadConfig returns normalized values', function () {
@@ -209,6 +227,29 @@ test('loadConfig rejects a fixed cast volume above 100', function () {
     desiredOutput: 'tv_speaker_optical_arc', watchdogSeconds: 15
   }));
   assert.throws(function () { orchestra.loadConfig(file); }, /fixedCastVolume/);
+});
+
+test('loadConfig accepts and validates startupCastVolume', function () {
+  var base = {
+    castHost: '192.0.2.60', castPort: 8009, gain: 2.6,
+    desiredOutput: 'tv_speaker_optical_arc', watchdogSeconds: 15
+  };
+  var withValue = JSON.parse(JSON.stringify(base));
+  withValue.startupCastVolume = 20;
+  assert.strictEqual(orchestra.loadConfig(tmpFile('c1.json', JSON.stringify(withValue))).startupCastVolume, 20);
+
+  var withNull = JSON.parse(JSON.stringify(base));
+  withNull.startupCastVolume = null;
+  assert.strictEqual(orchestra.loadConfig(tmpFile('c2.json', JSON.stringify(withNull))).startupCastVolume, null);
+
+  // absent -> null (touch nothing at start-up)
+  assert.strictEqual(orchestra.loadConfig(tmpFile('c3.json', JSON.stringify(base))).startupCastVolume, null);
+
+  var bad = JSON.parse(JSON.stringify(base));
+  bad.startupCastVolume = 101;
+  assert.throws(function () {
+    orchestra.loadConfig(tmpFile('c4.json', JSON.stringify(bad)));
+  }, /startupCastVolume/);
 });
 
 test('loadConfig throws when the file is missing', function () {
